@@ -43,6 +43,7 @@ function cloneSequenceInput(input: SequenceInput): SequenceInput {
     id: input.id,
     name: input.name,
     sequence: input.sequence,
+    circular: input.circular,
   };
 }
 
@@ -64,7 +65,8 @@ function isSequenceInput(value: unknown): value is SequenceInput {
     isPlainObject(value) &&
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
-    typeof value.sequence === 'string'
+    typeof value.sequence === 'string' &&
+    (value.circular === undefined || typeof value.circular === 'boolean')
   );
 }
 

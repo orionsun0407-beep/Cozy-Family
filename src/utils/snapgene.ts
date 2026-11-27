@@ -10,11 +10,12 @@ export function hasSnapGeneSignature(buffer: ArrayBuffer): boolean {
     [...COOKIE].every((char, index) => bytes[index + 5] === char.charCodeAt(0));
 }
 
-export function parseSnapGeneSequence(buffer: ArrayBuffer): string {
+export function parseSnapGeneDna(buffer: ArrayBuffer): { sequence: string; circular: boolean } {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let offset = 0;
   let sequence: string | null = null;
+  let circular = false;
 
   if (!hasSnapGeneSignature(buffer)) {
     throw new Error('不是有效的原生 SnapGene .dna 文件。');
@@ -42,7 +43,7 @@ export function parseSnapGeneSequence(buffer: ArrayBuffer): string {
       if (length <= 1) {
         throw new Error('SnapGene 文件中的 DNA 序列为空。');
       }
-      // The first data byte stores flags such as circular topology, not bases.
+      circular = (bytes[dataStart] & 1) !== 0;
       const dna = decoder.decode(bytes.subarray(dataStart + 1, dataStart + length));
       if (!/^[ACGTRYSWKMBDHVNU]+$/i.test(dna)) {
         throw new Error('SnapGene DNA 数据包包含无效碱基。');
@@ -55,5 +56,9 @@ export function parseSnapGeneSequence(buffer: ArrayBuffer): string {
   if (sequence === null) {
     throw new Error('SnapGene 文件未包含 DNA 序列数据包。');
   }
-  return sequence;
+  return { sequence, circular };
+}
+
+export function parseSnapGeneSequence(buffer: ArrayBuffer): string {
+  return parseSnapGeneDna(buffer).sequence;
 }

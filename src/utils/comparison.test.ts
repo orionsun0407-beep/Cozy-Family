@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sampleBlastxQueries, sampleQueries, sampleTemplateDna, sampleTemplateProtein } from '../data/sampleData.ts';
 import { runBlastpStyleComparison, runBlastxStyleComparison, runBlastxBatchComparisons } from './comparison.ts';
-import { proteinToDna } from './translation.ts';
+import { proteinToDna, reverseComplement } from './translation.ts';
 import { buildFormattedPlainText } from './copy.ts';
 import { createHistoryEntry } from './history.ts';
 import { buildMutationTableRows } from './excelExport.ts';
@@ -113,4 +113,54 @@ test('BLASTX rejects a Met-only match and preserves the failure in copy, history
   assert.equal(entry.templateLength, sampleTemplateProtein.length);
   assert.equal(entry.summaries[0].templateCoverage, 0);
   assert.match(entry.summaries[0].mutationSummary, /无法判断突变/);
+});
+
+// The single spacer base makes the ring length non-divisible by three.
+// Joining two independently translated end fragments would change the frame.
+const ringTestProtein = 'MKSVEAYGFRLDQTPNWHICVAQKFEYDLGS';
+
+function rotatedRing(protein: string, origin: number): string {
+  const dna = `${proteinToDna(protein)}TAAC`;
+  return dna.slice(origin) + dna.slice(0, origin);
+}
+
+test('a circular query gives the same full alignment across a split start, internal codon or stop', () => {
+  const template = { name: 'Protein reference', sequence: ringTestProtein };
+  const baseline = runBlastxStyleComparison(template, { name: 'Linear CDS', sequence: proteinToDna(ringTestProtein) }, 'Protein');
+  assert.equal(baseline.status, 'matched');
+  for (const origin of [1, 22, ringTestProtein.length * 3 + 1]) {
+    const query = { name: 'Ring', sequence: rotatedRing(ringTestProtein, origin), circular: true };
+    const result = runBlastxStyleComparison(template, query, 'Protein');
+    assert.equal(result.status, 'matched', `cut at ${origin}`);
+    assert.equal(result.queryProteinUsed, ringTestProtein);
+    assert.deepEqual(result.alignment, baseline.alignment);
+    assert.deepEqual(result.mutations, []);
+  }
+
+  const broken = { name: 'Linear read', sequence: rotatedRing(ringTestProtein, 22) };
+  for (const query of [broken, { ...broken, circular: false }]) {
+    assert.equal(runBlastxStyleComparison(template, query, 'Protein').status, 'unreliable');
+  }
+});
+
+test('a reverse circular template and independently rotated reverse query retain target mutation numbering', () => {
+  const template = { name: 'Ring reference', sequence: reverseComplement(rotatedRing(ringTestProtein, 14)), circular: true };
+  const mutantProtein = ringTestProtein.replace('YG', 'YA'); // G8A spans the query origin.
+  const [control, mutant] = runBlastxBatchComparisons(template, [
+    { name: 'Forward CDS', sequence: proteinToDna(ringTestProtein) },
+    { name: 'Reverse ring', sequence: reverseComplement(rotatedRing(mutantProtein, 22)), circular: true },
+  ], 'DNA');
+  for (const result of [control, mutant]) {
+    assert.equal(result.status, 'matched');
+    assert.equal(result.templateProteinUsed, ringTestProtein);
+    assert.match(result.metadata.templateFrame ?? '', /^-/);
+    assert.equal(result.alignment.templateStart, 0);
+    assert.equal(result.alignment.queryStart, 0);
+    assert.equal(result.alignment.templateCoverage, 1);
+    assert.equal(result.alignment.queryCoverage, 1);
+  }
+  assert.deepEqual(control.mutations, []);
+  assert.equal(mutant.queryProteinUsed, mutantProtein);
+  assert.match(mutant.metadata.queryFrame ?? '', /^-/);
+  assert.deepEqual(mutant.mutations.map((mutation) => mutation.event), ['G8A']);
 });

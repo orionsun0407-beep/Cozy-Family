@@ -15,6 +15,7 @@ export interface AppAlert {
 export interface FastaRecord {
   name: string;
   sequence: string;
+  circular?: boolean;
   source?: string;
 }
 
@@ -44,12 +45,14 @@ export interface SequenceInput {
   id: string;
   name: string;
   sequence: string;
+  circular?: boolean;
 }
 
 export interface BlastxTemplatePreset {
   id: string;
   name: string;
   sequence: string;
+  circular?: boolean;
   templateType: Exclude<TemplateType, 'Auto'>;
   updatedAt: string;
 }
@@ -91,6 +94,7 @@ export interface OrfCandidate {
   startAA: number;
   endAA: number;
   metStart: boolean;
+  crossesOrigin?: boolean;
   sourceLength: number;
 }
 
@@ -111,6 +115,8 @@ export interface ComparisonMetadata {
   queryOrfLength?: number;
   templateMetStart?: boolean;
   queryMetStart?: boolean;
+  templateCrossesOrigin?: boolean;
+  queryCrossesOrigin?: boolean;
   alignmentScore: number;
   templateCoverage: number;
   queryCoverage: number;

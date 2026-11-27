@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFASTA, parseSequenceText, sanitizeSequence, trimTerminalStopSymbol } from './fasta.ts';
+import { parseFASTA, parseSequenceText, pastedFastaCircular, sanitizeSequence, trimTerminalStopSymbol } from './fasta.ts';
 
 test('parseFASTA parses multiple records and strips headers, spaces, and numbers', () => {
   const parsed = parseFASTA('>F2\nM K 1 T\nAY\n>F3\nACD 23 EF\n', 'sample.fasta');
@@ -49,6 +49,7 @@ test('parseFASTA extracts the sample name from a vendor plasmids filename', () =
     const parsed = parseFASTA(header, filename);
     assert.equal(parsed.errors.length, 0);
     assert.equal(parsed.records[0].name, expected, filename);
+    assert.equal(parsed.records[0].circular, true);
   }
 });
 
@@ -56,6 +57,23 @@ test('parseFASTA keeps separate names for a multi-record vendor plasmids file', 
   const parsed = parseFASTA('>1 len=6\nATGCGT\n>2 len=6\nATGAAA\n', '3922030-MEMO-m3-G0_B242-0.plasmids.fasta');
 
   assert.deepEqual(parsed.records.map((record) => record.name), ['1 len=6', '2 len=6']);
+});
+
+test('FASTA topology belongs to each header and is preserved for pasted sequences', () => {
+  const headers = ['contig1 circular', 'control circular=false', 'p1 [topology=circular]', 'p2 [topology=linear]', 'my-plasmid'];
+  const inputs = headers.map((header) => '>' + header + '\nATGAAA');
+  const expected = [true, false, true, false, undefined];
+  const parsed = parseFASTA(inputs.join('\n'), 'batch.plasmids.fasta');
+  assert.deepEqual(parsed.records.map((record) => record.circular), expected);
+  assert.deepEqual(inputs.map(pastedFastaCircular), expected);
+});
+
+test('GenBank and EMBL read topology from the record header', () => {
+  for (const topology of ['circular', 'linear']) {
+    const gb = 'LOCUS       p1      6 bp    DNA     ' + topology + '   SYN\nORIGIN\n        1 atgaaa\n//';
+    const embl = 'ID   p1; SV 1; ' + topology + '; DNA; STD; SYN; 6 BP.\nSQ   Sequence 6 BP;\n     atgaaa 6\n//';
+    for (const input of [gb, embl]) assert.equal(parseSequenceText(input).records[0].circular, topology === 'circular');
+  }
 });
 
 test('parseFASTA keeps a meaningful header instead of replacing it with the filename', () => {

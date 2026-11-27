@@ -21,7 +21,7 @@ import type {
 } from './types';
 import { DEFAULT_COLOR_RULES } from './utils/colorRules';
 import { runBlastpStyleComparison, runBlastxBatchComparisons } from './utils/comparison';
-import { readFastaFiles, sanitizeSequence, SUPPORTED_SEQUENCE_EXTENSIONS } from './utils/fasta';
+import { pastedFastaCircular, readFastaFiles, sanitizeSequence, SUPPORTED_SEQUENCE_EXTENSIONS } from './utils/fasta';
 import {
   chooseAndBindHistoryFile,
   clearHistoryStorage,
@@ -72,6 +72,7 @@ function toDnaFastaRecord(input: SequenceInput, fallback: string): FastaRecord {
   return {
     name: normalizeName(input.name, fallback),
     sequence: validation.sequence,
+    circular: input.circular ?? pastedFastaCircular(input.sequence),
   };
 }
 
@@ -87,6 +88,7 @@ function isBlastxTemplatePreset(value: unknown): value is BlastxTemplatePreset {
     typeof candidate.name === 'string' &&
     typeof candidate.sequence === 'string' &&
     (candidate.templateType === 'Protein' || candidate.templateType === 'DNA') &&
+    (candidate.circular === undefined || typeof candidate.circular === 'boolean') &&
     typeof candidate.updatedAt === 'string'
   );
 }
@@ -340,7 +342,7 @@ export default function App() {
       return;
     }
 
-    setTemplate({ id: TEMPLATE_ID, name: preset.name, sequence: preset.sequence });
+    setTemplate({ id: TEMPLATE_ID, name: preset.name, sequence: preset.sequence, circular: preset.circular });
     setTemplateType(preset.templateType);
     setResults([]);
     pushAlerts([makeAlert('success', `已载入常用模板：${preset.name}。`)]);
@@ -373,6 +375,7 @@ export default function App() {
       name,
       sequence,
       templateType: resolved.type,
+      circular: resolved.type === 'DNA' ? template.circular ?? pastedFastaCircular(template.sequence) : undefined,
       updatedAt: new Date().toISOString(),
     };
     const nextPresets = existing
@@ -382,7 +385,7 @@ export default function App() {
 
     setBlastxTemplatePresets(nextPresets);
     setSelectedBlastxTemplatePresetId(nextPreset.id);
-    setTemplate({ id: TEMPLATE_ID, name, sequence });
+    setTemplate({ id: TEMPLATE_ID, name, sequence, circular: nextPreset.circular });
     setTemplateType(resolved.type);
 
     const status = existing ? `已更新常用模板：${name}。` : `已添加常用模板：${name}。`;
@@ -499,7 +502,11 @@ export default function App() {
       if (!validation.valid) {
         queryErrors.push(makeAlert('error', `${normalizeName(query.name, `Query ${index + 1}`)}: ${validation.message}`));
       } else {
-        queryRecords.push({ name: normalizeName(query.name, `Query ${index + 1}`), sequence: validation.sequence });
+        queryRecords.push({
+          name: normalizeName(query.name, `Query ${index + 1}`),
+          sequence: validation.sequence,
+          circular: query.circular ?? pastedFastaCircular(query.sequence),
+        });
       }
     });
 
@@ -742,7 +749,7 @@ export default function App() {
         resolved.type === 'Protein'
           ? sanitizeSequence(first.sequence, { trimTerminalStops: true })
           : sanitizeSequence(first.sequence);
-      setTemplate({ id: TEMPLATE_ID, name: first.name, sequence });
+      setTemplate({ id: TEMPLATE_ID, name: first.name, sequence, circular: resolved.type === 'DNA' ? first.circular : undefined });
       setTemplateType(resolved.type);
       nextAlerts.push(...resolved.alerts);
     }
@@ -782,7 +789,7 @@ export default function App() {
           nextAlerts.push(makeAlert('error', `${record.name}: ${validation.message}`));
           return;
         }
-        imported.push({ id: crypto.randomUUID(), name: record.name, sequence: validation.sequence });
+        imported.push({ id: crypto.randomUUID(), name: record.name, sequence: validation.sequence, circular: record.circular });
       }
     });
 

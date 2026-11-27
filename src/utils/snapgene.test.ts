@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasSnapGeneSignature, parseSnapGeneSequence } from './snapgene.ts';
+import { hasSnapGeneSignature, parseSnapGeneDna, parseSnapGeneSequence } from './snapgene.ts';
 import { readFastaFiles } from './fasta.ts';
 
 const encoder = new TextEncoder();
@@ -32,10 +32,11 @@ function dna(sequence: string, flags = 1): Uint8Array {
 }
 
 test('SnapGene reads the DNA packet, preserving ambiguous bases and ignoring annotations', () => {
-  for (const flags of [0, 1]) {
+  for (const flags of [0, 1, 2, 3]) {
     const buffer = concat(cookie(), packet(0x06, encoder.encode('ACGT'.repeat(30))), dna('atgcNRYSWKMBDHV', flags));
     assert.equal(hasSnapGeneSignature(buffer), true);
     assert.equal(parseSnapGeneSequence(buffer), 'ATGCNRYSWKMBDHV');
+    assert.equal(parseSnapGeneDna(buffer).circular, Boolean(flags & 1));
   }
 });
 
@@ -54,7 +55,7 @@ test('SnapGene validates packet boundaries and requires exactly one DNA packet',
 test('native SnapGene uploads ignore FASTA-looking annotations and retain the filename', async () => {
   const buffer = concat(cookie(), dna('ATGCGT'), packet(0x06, encoder.encode('\n>misleading annotation\n' + 'ACGT'.repeat(30))));
   const parsed = await readFastaFiles([new File([buffer], '我的模板.dna')]);
-  assert.deepEqual(parsed.records, [{ name: '我的模板', sequence: 'ATGCGT', source: '我的模板.dna' }]);
+  assert.deepEqual(parsed.records, [{ name: '我的模板', sequence: 'ATGCGT', circular: true, source: '我的模板.dna' }]);
   assert.deepEqual(parsed.errors, []);
   assert.deepEqual(parsed.warnings, []);
 });

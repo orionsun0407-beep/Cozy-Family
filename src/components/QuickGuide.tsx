@@ -17,7 +17,7 @@ const guideItems = [
   },
   {
     title: '上传序列文件',
-    body: '支持 FASTA、GenBank 和原生 SnapGene .dna。模板只取第一个记录；Query 可多文件、多记录追加导入。.dna 会读取整条 DNA，名称取自文件名。',
+    body: '支持 FASTA、GenBank 和原生 SnapGene .dna。模板只取第一个记录，Query 可多文件、多记录追加导入。.dna 会读取整条 DNA，名称取自文件名。BLASTX 会识别文件中的环状标注。对于没有标注的完整环状质粒，勾选对应的「环状 DNA」可比对跨过文件首尾的编码区。',
     visual: 'FA',
   },
   {

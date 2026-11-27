@@ -1,5 +1,5 @@
 import type { FastaParseResult, FastaRecord } from '../types';
-import { hasSnapGeneSignature, parseSnapGeneSequence } from './snapgene.ts';
+import { hasSnapGeneSignature, parseSnapGeneDna } from './snapgene.ts';
 
 const SUPPORTED_SEQUENCE_EXTENSIONS = /\.(fasta|fas|fa|mpfa|faa|pep|aa|fna|ffn|frn|cds|nt|fastq|fq|txt|seq|gb|gbk|genbank|embl|dna|ape)$/i;
 const IUPAC_SEQUENCE_RUN = /[ACGTRYSWKMBDHVNUacgtryswkmbdhvnu]{24,}/g;
@@ -29,6 +29,18 @@ export function sanitizeSequence(
 
 function sanitizeFastaBody(lines: string[]): string {
   return lines.join('').replace(/[0-9\s]/g, '').toUpperCase();
+}
+
+function fastaHeaderCircular(header: string): boolean | undefined {
+  const field = header.match(/(?:^|[\s;[])(?:circular\s*=\s*(true|false)|topology\s*=\s*(circular|linear))(?=$|[\s;\]])/i);
+  if (field) return /^(true|circular)$/i.test(field[1] ?? field[2]);
+  const label = header.match(/(?:^|\s|\[)(circular|linear)\]?\s*$/i);
+  return label ? label[1].toLowerCase() === 'circular' : undefined;
+}
+
+export function pastedFastaCircular(sequence: string): boolean | undefined {
+  const header = sequence.match(/^\s*>([^\r\n]*)/);
+  return header ? fastaHeaderCircular(header[1]) : undefined;
 }
 
 function fallbackName(sourceName?: string): string {
@@ -64,13 +76,14 @@ function parseGenBank(text: string, sourceName?: string): FastaParseResult | nul
     text.match(/(?:^|\n)\s*VERSION\s+([^\s]+)/i)?.[1] ??
     fallbackName(sourceName);
   const sequence = match[1].replace(/[^A-Za-z]/g, '').toUpperCase();
+  const topology = text.match(/^LOCUS\s+\S+\s+\d+\s+bp\b[^\r\n]*?\s(circular|linear)\b/im)?.[1];
 
   if (!sequence) {
     return { records: [], warnings: [], errors: ['GenBank 文件包含 ORIGIN，但未找到有效序列。'] };
   }
 
   return {
-    records: [{ name, sequence, source: sourceName }],
+    records: [{ name, sequence, source: sourceName, circular: topology ? /^circular$/i.test(topology) : undefined }],
     warnings: [],
     errors: [],
   };
@@ -82,13 +95,14 @@ function parseEmbl(text: string, sourceName?: string): FastaParseResult | null {
 
   const name = text.match(/(?:^|\n)\s*ID\s+([^;\s]+)/i)?.[1] ?? fallbackName(sourceName);
   const sequence = match[1].replace(/[^A-Za-z]/g, '').toUpperCase();
+  const topology = text.match(/^ID\s+\S+[^\r\n]*?;\s*(circular|linear)\s*;/im)?.[1];
 
   if (!sequence) {
     return { records: [], warnings: [], errors: ['EMBL 文件包含 SQ 区段，但未找到有效序列。'] };
   }
 
   return {
-    records: [{ name, sequence, source: sourceName }],
+    records: [{ name, sequence, source: sourceName, circular: topology ? /^circular$/i.test(topology) : undefined }],
     warnings: [],
     errors: [],
   };
@@ -166,6 +180,7 @@ export function parseFASTA(text: string, sourceName?: string): FastaParseResult 
 
   const records: FastaRecord[] = [];
   let activeName = '';
+  let activeCircular: boolean | undefined;
   let activeLines: string[] = [];
 
   const flush = () => {
@@ -175,7 +190,7 @@ export function parseFASTA(text: string, sourceName?: string): FastaParseResult 
       warnings.push(`记录 ${activeName} 没有可用序列，已跳过。`);
       return;
     }
-    records.push({ name: activeName, sequence, source: sourceName });
+    records.push({ name: activeName, sequence, source: sourceName, circular: activeCircular });
   };
 
   for (const line of normalized.split('\n')) {
@@ -184,6 +199,7 @@ export function parseFASTA(text: string, sourceName?: string): FastaParseResult 
     if (trimmed.startsWith('>')) {
       flush();
       activeName = trimmed.slice(1).trim() || fallbackName(sourceName);
+      activeCircular = fastaHeaderCircular(trimmed.slice(1).trim());
       activeLines = [];
     } else if (!activeName) {
       warnings.push('发现首个 FASTA header 前的内容，已忽略。');
@@ -245,7 +261,7 @@ export async function readFastaFiles(files: FileList | File[]): Promise<FastaPar
       (!hasStructuredText && !/^[ACGTRYSWKMBDHVNU\s0-9]+$/i.test(text))))) {
       try {
         parsed = {
-          records: [{ name: fallbackName(file.name), sequence: parseSnapGeneSequence(buffer), source: file.name }],
+          records: [{ name: fallbackName(file.name), ...parseSnapGeneDna(buffer), source: file.name }],
           warnings: [],
           errors: [],
         };

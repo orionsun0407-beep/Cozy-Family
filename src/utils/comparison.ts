@@ -141,6 +141,8 @@ function metadataFromAlignment(
     detectedTemplateType: detectedTemplateType.kind,
     templateFrame: templateCandidate?.frameLabel,
     queryFrame: queryCandidate?.frameLabel,
+    templateCrossesOrigin: templateCandidate?.crossesOrigin,
+    queryCrossesOrigin: queryCandidate?.crossesOrigin,
     templateOrfLength: templateCandidate?.protein.length,
     queryOrfLength: queryCandidate?.protein.length,
     templateMetStart: templateCandidate?.metStart,
@@ -204,36 +206,31 @@ function makeNoCandidateResult(
   };
 }
 
-export function runBlastxStyleComparison(
+function templateOrfs(template: FastaRecord, templateType: Exclude<TemplateType, 'Auto'>): OrfCandidate[] {
+  if (templateType === 'Protein') {
+    const candidate = proteinCandidate(template.name, sanitizeSequence(template.sequence, { trimTerminalStops: true }));
+    return candidate.metStart ? [candidate] : [];
+  }
+  return getOrfCandidates(template.sequence, template.circular).filter((candidate) => candidate.metStart);
+}
+
+function queryOrfs(query: FastaRecord): OrfCandidate[] {
+  return getOrfCandidates(query.sequence, query.circular).filter((candidate) => candidate.metStart);
+}
+
+function compareWithTarget(
   template: FastaRecord,
   query: FastaRecord,
   resolvedTemplateType: Exclude<TemplateType, 'Auto'>,
-  fixedTarget?: OrfCandidate,
+  targetCandidate: OrfCandidate | undefined,
+  queryCandidates: OrfCandidate[],
 ): ComparisonResult {
   const detectedTemplateType = detectSequenceType(template.sequence);
   const warnings: string[] = [];
 
-  const templateCandidates =
-    resolvedTemplateType === 'Protein'
-      ? [proteinCandidate(template.name, sanitizeSequence(template.sequence, { trimTerminalStops: true }))]
-      : getOrfCandidates(template.sequence);
-  const metStartedTemplateCandidates = templateCandidates.filter((candidate) => candidate.metStart);
-  const longestCandidate = metStartedTemplateCandidates.slice().sort((a, b) => b.protein.length - a.protein.length)[0];
-  const queryCandidates = getOrfCandidates(query.sequence).filter((candidate) => candidate.metStart);
-
-  if (!metStartedTemplateCandidates.length) {
+  if (!targetCandidate) {
     return makeNoCandidateResult(template, query, resolvedTemplateType, '模板序列未找到以 M（Met）开始的有效 ORF 候选。');
   }
-
-  // Full plasmids may contain a vector ORF longer than the intended insert.
-  // Use substantial target evidence, excluding tiny template fragments, rather
-  // than treating the longest plasmid ORF as the gene of interest automatically.
-  const minimumTargetLength = Math.min(20, longestCandidate.protein.length);
-  const supportedTarget = !fixedTarget && selectBestCandidateAlignment(
-    metStartedTemplateCandidates.filter((candidate) => candidate.protein.length >= minimumTargetLength),
-    queryCandidates,
-  ).best?.templateCandidate;
-  const targetCandidate = fixedTarget || supportedTarget || longestCandidate;
 
   if (!queryCandidates.length) {
     return makeNoCandidateResult(template, query, resolvedTemplateType, 'Query 序列未找到以 M（Met）开始的有效 ORF 候选。', targetCandidate);
@@ -284,24 +281,37 @@ export function runBlastxStyleComparison(
   };
 }
 
+export function runBlastxStyleComparison(
+  template: FastaRecord,
+  query: FastaRecord,
+  resolvedTemplateType: Exclude<TemplateType, 'Auto'>,
+  fixedTarget?: OrfCandidate,
+): ComparisonResult {
+  if (fixedTarget) {
+    return compareWithTarget(template, query, resolvedTemplateType, fixedTarget, queryOrfs(query));
+  }
+  return runBlastxBatchComparisons(template, [query], resolvedTemplateType)[0];
+}
+
 export function runBlastxBatchComparisons(
   template: FastaRecord,
   queries: FastaRecord[],
   resolvedTemplateType: Exclude<TemplateType, 'Auto'>,
 ): ComparisonResult[] {
-  const templateCandidates = resolvedTemplateType === 'Protein'
-    ? [proteinCandidate(template.name, sanitizeSequence(template.sequence, { trimTerminalStops: true }))]
-    : getOrfCandidates(template.sequence).filter((candidate) => candidate.metStart);
-  const longest = templateCandidates.slice().sort((a, b) => b.protein.length - a.protein.length)[0];
-  if (!longest) return queries.map((query) => runBlastxStyleComparison(template, query, resolvedTemplateType));
+  const templateCandidates = templateOrfs(template, resolvedTemplateType);
+  // getOrfCandidates returns Met-started ORFs in descending protein length.
+  const longest = templateCandidates[0];
+  if (!longest) return queries.map((query) => compareWithTarget(template, query, resolvedTemplateType, undefined, []));
   const minimumTargetLength = Math.min(20, longest.protein.length);
-  const eligibleTargets = templateCandidates.filter((candidate) => candidate.metStart && candidate.protein.length >= minimumTargetLength);
+  const eligibleTargets = templateCandidates.filter((candidate) => candidate.protein.length >= minimumTargetLength);
+  const candidatesByQuery = queries.map(queryOrfs);
   let supported: CandidateAlignment | null = null;
-  for (const query of queries) {
-    const candidates = getOrfCandidates(query.sequence).filter((candidate) => candidate.metStart);
-    const match = selectBestCandidateAlignment(eligibleTargets, candidates).best;
-    if (match && (!supported || match.rankScore > supported.rankScore)) supported = match;
+  if (eligibleTargets.length > 1) {
+    for (const candidates of candidatesByQuery) {
+      const match = selectBestCandidateAlignment(eligibleTargets, candidates).best;
+      if (match && (!supported || match.rankScore > supported.rankScore)) supported = match;
+    }
   }
   const target = supported?.templateCandidate ?? longest;
-  return queries.map((query) => runBlastxStyleComparison(template, query, resolvedTemplateType, target));
+  return queries.map((query, i) => compareWithTarget(template, query, resolvedTemplateType, target, candidatesByQuery[i]));
 }

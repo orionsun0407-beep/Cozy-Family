@@ -105,6 +105,8 @@ export function ResultCard({ result, rules, onCopyStatus }: ResultCardProps) {
             <span>Detected: {result.metadata.detectedTemplateType}</span>
             {result.metadata.templateFrame && <span>Template frame: {result.metadata.templateFrame}</span>}
             {result.metadata.queryFrame && <span>Query frame: {result.metadata.queryFrame}</span>}
+            {result.metadata.templateCrossesOrigin && <span>模板编码区跨越文件首尾</span>}
+            {result.metadata.queryCrossesOrigin && <span>Query 编码区跨越文件首尾</span>}
             {result.metadata.templateOrfLength !== undefined && <span>Template ORF: {result.metadata.templateOrfLength} aa</span>}
             {result.metadata.queryOrfLength !== undefined && <span>Query ORF: {result.metadata.queryOrfLength} aa</span>}
             <span>Score: {result.metadata.alignmentScore}</span>

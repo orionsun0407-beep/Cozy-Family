@@ -92,6 +92,19 @@ test('serializeHistoryFilePayload and parseHistoryFilePayload round-trip valid e
   assert.equal(parsed[0].id, 'entry-1');
 });
 
+test('BLASTX history retains template and per-query topology including old unmarked inputs', () => {
+  const template = { id: 't', name: 'T', sequence: 'ATGAAA', circular: true };
+  const queries = [
+    { ...template, id: 'q1' },
+    { ...template, id: 'q2', circular: false },
+    { id: 'q3', name: 'Old record', sequence: 'ATGAAG' },
+  ];
+  const entry = createHistoryEntry({ template, queries, mode: 'BLASTX', templateType: 'DNA', colorRules: [], results: [] });
+  const [parsed] = parseHistoryFilePayload(serializeHistoryFilePayload([entry]));
+  assert.equal(parsed.template.circular, true);
+  assert.deepEqual(parsed.queries.map((query) => query.circular), [true, false, undefined]);
+});
+
 test('mergeHistoryEntries deduplicates by id and keeps newest entries first', () => {
   const older: ComparisonHistoryEntry = {
     id: 'same',

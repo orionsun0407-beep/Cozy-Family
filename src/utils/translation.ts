@@ -161,8 +161,44 @@ export function getSixFrameTranslations(rawInput: string): Array<{
   ];
 }
 
-export function getOrfCandidates(rawInput: string): OrfCandidate[] {
+function circularOrfCandidates(sequence: string): OrfCandidate[] {
+  const candidates: OrfCandidate[] = [];
+  const maxResidues = Math.floor(sequence.length / 3);
+  if (!maxResidues) return candidates;
+
+  // Translating contiguous bases across the join also handles a split codon
+  // when the plasmid length is not divisible by three.
+  for (const frame of getSixFrameTranslations(sequence + sequence)) {
+    const { protein, frameOffset, frameLabel, strand } = frame;
+    const startCount = Math.ceil((sequence.length - frameOffset) / 3);
+    let nextStop = -1;
+    for (let start = protein.indexOf('M'); start >= 0 && start < startCount; start = protein.indexOf('M', start + 1)) {
+      if (nextStop < start) {
+        const stop = protein.indexOf('*', start);
+        nextStop = stop < 0 ? protein.length : stop;
+      }
+      const end = Math.min(nextStop, start + maxResidues);
+      const crossesOrigin = frameOffset + 3 * end > sequence.length;
+      candidates.push({
+        id: `${frameLabel}:${start + 1}-${end}:M${crossesOrigin ? ':wrap' : ''}`,
+        frameLabel,
+        frameOffset,
+        strand,
+        protein: protein.slice(start, end),
+        startAA: start + 1,
+        endAA: end,
+        metStart: true,
+        sourceLength: sequence.length,
+        crossesOrigin,
+      });
+    }
+  }
+  return candidates.sort((a, b) => b.protein.length - a.protein.length);
+}
+
+export function getOrfCandidates(rawInput: string, circular = false): OrfCandidate[] {
   const sequence = sanitizeSequence(rawInput);
+  if (circular) return circularOrfCandidates(sequence);
   const candidates: OrfCandidate[] = [];
 
   for (const frame of getSixFrameTranslations(sequence)) {

@@ -1,5 +1,6 @@
 import type { ChangeEvent } from 'react';
 import type { BlastxTemplatePreset, Mode, SequenceInput, TemplateType } from '../types';
+import { pastedFastaCircular } from '../utils/fasta';
 import { ModeToggle } from './ModeToggle';
 
 interface SequenceInputsProps {
@@ -21,6 +22,30 @@ interface SequenceInputsProps {
   onRun: () => void;
   onLoadSample: () => void;
   onClear: () => void;
+}
+
+function editedSequence(input: SequenceInput, sequence: string): SequenceInput {
+  const header = (value: string) => value.match(/^\s*>[^\r\n]*/)?.[0];
+  const circular = sequence.trim() && header(input.sequence) === header(sequence) ? input.circular : undefined;
+  return { ...input, sequence, circular };
+}
+
+function CircularDnaOption({ input, label, onChange }: {
+  input: SequenceInput;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="toggle-row">
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={input.circular ?? pastedFastaCircular(input.sequence) ?? false}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      环状 DNA
+    </label>
+  );
 }
 
 export function SequenceInputs({
@@ -137,14 +162,19 @@ export function SequenceInputs({
 
       <div className="sequence-area">
         <div className="sequence-row sequence-row--template">
-          <label className="field">
-            <span>Template name</span>
-            <input
-              value={template.name}
-              onChange={(event) => onTemplateChange({ ...template, name: event.target.value })}
-              placeholder="Template"
-            />
-          </label>
+          <div className="query-side">
+            <label className="field">
+              <span>Template name</span>
+              <input
+                value={template.name}
+                onChange={(event) => onTemplateChange({ ...template, name: event.target.value })}
+                placeholder="Template"
+              />
+            </label>
+            {mode === 'BLASTX' && templateType !== 'Protein' && (
+              <CircularDnaOption input={template} label="模板环状 DNA" onChange={(circular) => onTemplateChange({ ...template, circular })} />
+            )}
+          </div>
           <label className="field field--sequence">
             <span>
               {mode === 'BLASTP'
@@ -157,7 +187,7 @@ export function SequenceInputs({
             </span>
             <textarea
               value={template.sequence}
-              onChange={(event) => onTemplateChange({ ...template, sequence: event.target.value })}
+              onChange={(event) => onTemplateChange(editedSequence(template, event.target.value))}
               spellCheck={false}
               rows={8}
               placeholder={
@@ -192,12 +222,15 @@ export function SequenceInputs({
                   <span>Name</span>
                   <input value={query.name} onChange={(event) => updateQuery(query.id, { name: event.target.value })} placeholder="F2" />
                 </label>
+                {mode === 'BLASTX' && (
+                  <CircularDnaOption input={query} label={`Query ${index + 1} 环状 DNA`} onChange={(circular) => updateQuery(query.id, { circular })} />
+                )}
               </div>
               <label className="field field--sequence query-sequence-field">
                 <span>{mode === 'BLASTP' ? 'Query protein sequence' : 'Query DNA/CDS sequence'}</span>
                 <textarea
                   value={query.sequence}
-                  onChange={(event) => updateQuery(query.id, { sequence: event.target.value })}
+                  onChange={(event) => updateQuery(query.id, editedSequence(query, event.target.value))}
                   spellCheck={false}
                   rows={8}
                   placeholder="Paste plain sequence or FASTA"
